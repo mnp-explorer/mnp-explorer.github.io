@@ -2,7 +2,33 @@
 // every *other* current selection, so the choices narrow as the user selects.
 
 import { split, num, polymerMatches } from './summaries.js';
-import { PRESENT_ROLES, techniqueFits } from './finder.js';
+
+// Polymer roles that put a polymer in a study (filters), and what a technique can deliver.
+export const PRESENT_ROLES = new Set(['field_detection', 'reported', 'exposure_material', 'recovery_spike', 'method_material']);
+
+export function techniqueFits(D, code, q) {
+  const t = D.vocab.technique_property[code];
+  if (!t) return { ok: false, why: 'unknown technique' };
+  if (q.instruments && q.instruments.length && !q.instruments.includes(code)) return { ok: false, why: 'not available' };
+  if (q.needPolymerId && t.identifies_polymer !== 'yes') return { ok: false, why: 'does not identify polymers' };
+  if (q.basis === 'mass' && t.reports_mass !== 'yes') return { ok: false, why: 'does not report mass' };
+  if (q.basis === 'count' && t.reports_size_shape !== 'yes' && t.reports_count !== 'yes')
+    return { ok: false, why: 'does not report particle counts / size' };
+  return { ok: true };
+}
+
+// Recovery-point reagent labels → removal categories used by studies.
+export const RECOVERY_REMOVAL = {
+  KOH: ['ALKALI'], TMAH: ['ALKALI'], KOH_detergent: ['ALKALI'], KOH_neutralized: ['ALKALI'],
+  KOH_oxidation: ['ALKALI', 'OXIDATION'], enzyme_oxidation: ['ENZYME', 'OXIDATION'], HNO3: ['ACID'],
+  pancreatin: ['ENZYME'], trypsin: ['ENZYME'], H2O2: ['OXIDATION'], acid_oxidation: ['ACID', 'OXIDATION'],
+  enzyme_perchlorate: ['ENZYME', 'ACID'], acid_alkali_enzyme: ['ACID', 'ALKALI', 'ENZYME'],
+  enzyme_KOH: ['ENZYME', 'ALKALI'], alkali_oxidation_acid: ['ALKALI', 'OXIDATION', 'ACID'], none: ['NONE'],
+};
+const REMOVAL_CODES = new Set(['ALKALI', 'OXIDATION', 'ACID', 'ENZYME', 'NONE']);
+// Removal categories of a recovery point: v1 reagent labels, or V2 code combinations ("ACID+OXIDATION").
+export const recoveryRemoval = v => RECOVERY_REMOVAL[v]
+  || (v && v.split('+').every(c => REMOVAL_CODES.has(c)) ? v.split('+') : null);
 
 export const SIZE_DOMAIN = [0.01, 10000];   // µm, log scale
 

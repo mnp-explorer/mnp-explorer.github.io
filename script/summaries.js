@@ -1,5 +1,5 @@
 // Shared data helpers: indexing the public dataset and small statistics.
-// Used by the views and by finder.js. No DOM code here.
+// Used by the views. No DOM code here.
 
 export const split = v => (v == null || v === '' ? [] : String(v).split(';').map(s => s.trim()).filter(Boolean));
 export const num = v => (v === '' || v == null || isNaN(+v) ? null : +v);
@@ -47,16 +47,16 @@ export function indexData(db) {
   const stepVocab = {};
   for (const r of db.vocab.method_step) (stepVocab[r.stage] = stepVocab[r.stage] || {})[r.code] = r;
   return {
-    meta: db.meta, vocab, stepVocab, summary: db.instrument_summary, studies,
+    meta: db.meta, vocab, stepVocab, studies,
     study: Object.fromEntries(studies.map(s => [s.study_id, s])),
     runs: db.instrument_runs, params: db.instrument_parameters, results: db.instrument_results,
-    findings: db.polymer_findings, matrix: db.matrix, recovery: db.recovery_points, spans: db.spans,
+    findings: db.polymer_findings, recovery: db.recovery_points, spans: db.spans,
     runsBy: byStudy('instrument_runs'), findingsBy: byStudy('polymer_findings'), recoveryBy: byStudy('recovery_points'),
-    spansBy: byStudy('spans'), matrixBy: byStudy('matrix'),
-    groups: db.groups, occ: db.results, qaqc: db.qaqc, performance: db.performance,
+    spansBy: byStudy('spans'), flags: Object.fromEntries(db.flags.map(f => [f.study_id, f])),
+    groups: db.groups, occ: db.results, qaqc: db.qaqc,
     group: Object.fromEntries(db.groups.map(g => [g.group_id, g])),
     groupsBy: byStudy('groups'), resultsBy: byStudy('results'), qaqcBy: byStudy('qaqc'),
-    refmat: db.reference_materials, ortho: db.orthogonal, refmatBy: byStudy('reference_materials'), orthoBy: byStudy('orthogonal'),
+    refmat: db.reference_materials, refmatBy: byStudy('reference_materials'),
   };
 }
 
@@ -123,7 +123,9 @@ export function resultText(r) {
   if (n('median') != null) parts.push(`${fmt(n('median'))}${n('q1') != null && n('q3') != null ? ` (IQR ${fmt(n('q1'))}–${fmt(n('q3'))})` : ''} (median)`);
   if (n('geometric_mean') != null) parts.push(`${fmt(n('geometric_mean'))} (geometric mean)`);
   if (n('reported_value') != null && !parts.length) parts.push(`${fmt(n('reported_value'))} (reported)`);
-  if (n('min') != null || n('max') != null) parts.push(`range ${fmt(n('min'))}–${fmt(n('max'))}`);
+  if (n('min') != null && n('max') != null) parts.push(`range ${fmt(n('min'))}–${fmt(n('max'))}`);
+  else if (n('max') != null) parts.push(`max ${fmt(n('max'))}`);
+  else if (n('min') != null) parts.push(`min ${fmt(n('min'))}`);
   if (n('n_positive') != null && n('n_analysed') != null) parts.push(`${n('n_positive')}/${n('n_analysed')} positive`);
   else if (n('pct_positive') != null) parts.push(`${fmt(n('pct_positive'))}% positive`);
   return parts.join(' · ') || '–';

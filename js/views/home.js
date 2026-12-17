@@ -1,19 +1,17 @@
 // Home: what the platform is, what each page answers, the evidence base at a glance, and the
-// citation / team / acknowledgement / contact information. Text in [brackets] is a placeholder.
+// citation strip, and a folded About section (scope, team, feedback, accessibility, licence, versions).
 import { split } from '../../script/summaries.js';
 import { esc, h } from '../ui.js';
 
-const PAGES = [   // same order and grouping as the main menu
-  ['overview', 'Overview', 'What does the evidence base cover?', 'Matrices, polymers, techniques, pipeline steps and publication years, with the studies behind every bar.'],
-  ['geography', 'Geography', 'Where does the evidence come from?', 'Studies by country and region, by matrix and over time.'],
-  ['finder', 'Method finder', 'Which method suits my sample and target?', 'Ranked sample-preparation and analysis pipelines for a matrix, polymer, size range and reporting basis, with evidence tiers and reported settings.'],
-  ['workflows', 'Workflows', 'How do studies combine the steps?', 'Matrix removal → separation → analysis combinations, and the studies that used them.'],
-  ['instruments', 'Instruments', 'What does each technique deliver?', 'Reported settings, polymers identified, particle size ranges and mass ranges per analysis technique.'],
-  ['orthogonal', 'Orthogonal methods', 'How are techniques combined and cross-checked?', 'Which techniques are used together — e.g. mass spectrometry with spectroscopy to report mass and particle count — and whether they agreed.'],
-  ['validation', 'Validation', 'How much of a spike survives the method?', 'Spike-recovery values by digestion, analysis, polymer and matrix.'],
-  ['qaqc', 'QA/QC', 'How do studies control and report quality?', 'Reference materials, blanks, contamination control, recovery testing, detection limits and data availability — and how reporting has changed over time.'],
-  ['occurrence', 'Occurrence', 'What has been measured in which organ, over which sizes?', 'For each organ or sample matrix (e.g. human blood, fish gill): the particle sizes covered by mass and spectroscopic methods, reported mass and count values, and the studies behind them.'],
-  ['data', 'Data', 'What exactly is in the dataset?', 'Tables, columns, code lists and downloads.'],
+const PAGES = [   // same order as the main menu: [hash, name, question, what it shows]
+  ['overview', 'Overview', 'What does the evidence base cover?', 'Who was studied, when, with which design, and how methods were validated.'],
+  ['geography', 'Geography', 'Where were specimens collected?', 'Sampling countries of human and non-human studies, by region.'],
+  ['samples', 'Samples', 'Which human matrices and organisms were studied?', 'Sample class → matrix and organism → tissue, with count or mass reporting.'],
+  ['workflows', 'Workflows', 'How were samples digested, cleaned up and analysed?', 'Digestion → clean-up → detection, complete pathways and instrument settings.'],
+  ['occurrence', 'Occurrence', 'What concentrations were reported, and in which units?', 'Count and mass metrics, units and weight basis, and the values by organ or matrix.'],
+  ['orthogonal', 'Orthogonal', 'Were particle and mass methods applied to the same sample?', 'Technique combinations and the same-sample orthogonal studies.'],
+  ['qaqc', 'QA/QC', 'How were methods validated and quality controlled?', 'Reference materials, spike recovery, blanks, limits and data availability.'],
+  ['data', 'Data', 'What is the site built from?', 'The dataset in brief, and how to request the data.'],
 ];
 
 const SITE = 'https://mnp-explorer.github.io/';
@@ -26,123 +24,106 @@ const FEEDBACK = [
   ['Accessibility problem', '[Accessibility] ', 'Page and section:\nWhat you tried to do:\nBrowser, device and assistive technology (if any):\n'],
   ['General feedback or question', '[Feedback] ', ''],
 ];
+// authors and affiliations as in the review manuscript (* corresponding author)
 const TEAM = [
-  ['Yeongkwon Son', 'School of Public Health, University of Nevada, Reno'],
-  ['Monica Arienzo', 'Desert Research Institute'],
-  ['Yongcheng Li', 'School of Public Health, University of Nevada, Reno'],
+  ['Yeongkwon Son*', 'Department of Epidemiology, Biostatistics & Environmental Health, School of Public Health, University of Nevada, Reno, Reno, NV 89557, USA'],
+  ['Monica Arienzo', 'Division of Atmospheric Sciences, Desert Research Institute, Reno, NV 89512, USA'],
+  ['David Kim', 'ExxonMobil Biomedical Sciences Inc., Spring, TX, USA'],
+  ['Michaël Dermience', 'Advanced Characterization Science and Discovery, ExxonMobil Petroleum & Chemical BV, Antwerp, Belgium'],
+  ['Yongcheng Li', 'Department of Epidemiology, Biostatistics & Environmental Health, School of Public Health, University of Nevada, Reno, Reno, NV 89557, USA'],
 ];
-const CITATION = D => `Son Y, Arienzo M, Li Y. MNP Bio-Method Explorer: sample preparation, analysis, validation, and occurrence of `
-  + `micro- and nanoplastics in biological samples. Version ${D.meta.dataset_version}. ${String(D.meta.built).slice(0, 4)}. ${SITE}`;
+const REVIEW_CITATION = 'Son Y, Arienzo M, Kim D, Dermience M, Li Y. From detection to dose in human micro- and nanoplastic exposure assessment through an evidence map of analytical workflows. In preparation.';
+const CITATION = D => `Son Y, Arienzo M, Kim D, Dermience M, Li Y. MNP Bio-Method Explorer: current evidence on micro- and nanoplastics analysis methods in human and biological samples, for exposure assessment and health studies. Version ${D.meta.dataset_version}. ${String(D.meta.built).slice(0, 4)}. ${SITE}`;
 
 export default function home(root, D, params) {
   const S = D.studies;
   const occ = S.filter(s => s.evidence_scope !== 'methods_only').length;
+  const human = S.filter(s => s.population === 'human').length;
   const years = S.map(s => s.year).filter(Boolean);
   const countries = new Set(S.flatMap(s => split(s.countries)).filter(c => c !== 'INTL'));
-  const stat = (v, t) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(t)}</span></div>`;
+  const n = v => Number(v).toLocaleString('en-US');
+  // each tile opens the page that shows the same number
+  const stat = (v, t, href, where, sub = '') => `<a class="kpi" href="${href}" title="${esc(where)}"><b>${esc(v)}</b><span>${esc(t)}</span>${sub ? `<span class="split">${esc(sub)}</span>` : ''}<span class="go">${esc(where)} →</span></a>`;
+  const show = params && params.get('show');
 
   root.append(h(`<section class="home">
     <h2 class="sr-only">Home</h2>
     <div class="hero card">
-      <p class="lead">The <b>MNP Bio-Method Explorer</b> maps how micro- and nanoplastics (MNPs) are prepared, analysed, validated
-        and measured in biological samples — human tissues and fluids, animals, plants and food. It is built from a systematic
-        review of the published literature and helps researchers choose methods for their own sample and target, and compare
-        what has been found.</p>
-      <p class="disclaimer"><b>Disclaimer.</b> The information here summarises methods and results as reported in the published
-        studies. It is provided for research guidance only; it is not a validated protocol, a regulatory reference or a
-        health-risk assessment, and it should be read together with the original publications.</p>
+      <p class="lead">The <b>MNP Bio-Method Explorer</b> shares the current evidence on how micro- and nanoplastics (MNPs) are
+        measured in human tissues and fluids — sample preparation, analysis, quality control and the concentrations reported —
+        to support <b>exposure assessment and health studies</b>.</p>
+      <p>Studies of animals, plants and food are included as supporting evidence: their methods carry over to human samples,
+        and they show exposure through the diet and the food chain.</p>
+      <p class="disclaimer">Methods and values are summarised as reported by the studies. They are not validated protocols,
+        regulatory references or health-risk estimates; read them with the original publications.</p>
     </div>
 
     <h3>Evidence at a glance</h3>
-    <div class="kpis">
-      ${stat(S.length, 'studies')}
-      ${stat(occ, 'with occurrence data')}
-      ${stat(D.groups.length.toLocaleString('en-US'), 'sample groups')}
-      ${stat(D.occ.length.toLocaleString('en-US'), 'occurrence results')}
-      ${stat(D.recovery.length, 'recovery values')}
-      ${stat(new Set(D.runs.map(r => r.technique)).size, 'analysis techniques')}
-      ${stat(countries.size, 'countries')}
-      ${stat(years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '–', 'publication years')}
+    <div class="kpis home-kpis">
+      ${stat(S.length, 'studies', '#overview', 'Overview', `${human} human · ${S.length - human} non-human`)}
+      ${stat(occ, 'with occurrence data', '#occurrence', 'Occurrence')}
+      ${stat(n(D.occ.length), 'occurrence results', '#data', 'Data')}
+      ${(() => { const rv = D.recovery.filter(r => r.value_pct !== '' && r.value_pct != null && isFinite(+r.value_pct)), hv = rv.filter(r => D.study[r.study_id].population === 'human').length;
+        return stat(n(rv.length), 'recovery values', '#qaqc?tab=recovery&r_scope=', 'QA/QC: recovery', `${n(hv)} human · ${n(rv.length - hv)} non-human`); })()}
+      ${stat(countries.size, 'countries', '#geography', 'Geography')}
+      ${stat(years.length ? `${Math.min(...years)}–${Math.max(...years)}` : '–', 'publication years', '#overview', 'Overview')}
     </div>
 
     <h3>What you can explore</h3>
     <div class="pages">${PAGES.map(([k, name, q, what]) => `
-      <a class="card page-card" href="#${k}"><b>${esc(name)}</b><span class="q">${esc(q)}</span><span class="muted small">${esc(what)}</span></a>`).join('')}
+      <a class="card page-card" href="#${k}"><b>${esc(name)}</b>
+        <span class="q">${esc(q)}</span><span class="muted small">${esc(what)}</span></a>`).join('')}
     </div>
 
-    <div class="stack about">
-      <div class="card"><h3>Scope</h3>
-        <p>Primary studies that analysed micro- and nanoplastics in biological samples. Studies with untreated biological samples
-          contribute both method and occurrence evidence. Studies that analysed only spiked, dosed or exposed samples, or model
-          particles, contribute method evidence only and are marked <span class="badge">Methods only</span>. In studies that mixed
-          exposure arms with untreated samples, only the untreated groups are used for occurrence.</p>
-        <p class="muted small">Literature search, screening and extraction procedures: [link to protocol / review paper].</p></div>
-
-      <div class="card"><h3>How to cite</h3>
-        <p class="cite">${esc(CITATION(D))}</p>
-        <p class="muted small">Please also cite the associated review: [citation, when available].</p></div>
-
-      <div class="card"><h3>Team</h3>
-        <ul class="team">${TEAM.map(([n, a]) => `<li><b>${esc(n)}</b> <span class="muted">${esc(a)}</span></li>`).join('')}</ul></div>
-
-      <div class="card"><h3>Acknowledgements and funding</h3>
-        <p>[Funding: agency, programme and grant number.]</p>
-        <p>[Acknowledgements: people and groups who contributed to screening, extraction, curation or review.]</p></div>
-
-      <div class="card"><h3>Feedback and contact</h3>
-        <p>Questions, corrections and suggestions are welcome. Each button opens a short, pre-filled form on
-          <a href="${REPO}/issues" target="_blank" rel="noopener">GitHub Issues</a> (free GitHub account needed); messages are public, so
-          please do not include personal or unpublished data. If a study is missing or a value looks wrong, please include the DOI.</p>
-        <p class="feedback">${FEEDBACK.map(([t, pre, body]) =>
-          `<a class="btn" href="${esc(issueLink(pre, body))}" target="_blank" rel="noopener">${esc(t)}<span class="sr-only"> (opens GitHub in a new tab)</span></a>`).join(' ')}</p>
-        <p class="muted small">[Private contact option, if added: form link.]</p></div>
-
-      <div class="card" id="accessibility"${params && params.get('show') === 'accessibility' ? ' data-fold-default="open"' : ''}><h3>Accessibility statement</h3>
-        <p>We want everyone to be able to use this site, including people who use a keyboard, screen reader, magnification or
-          high-contrast settings. The site aims to meet the <a href="https://www.w3.org/TR/WCAG22/" target="_blank" rel="noopener">Web
-          Content Accessibility Guidelines (WCAG) 2.2</a> at level AA.</p>
-        <h4 class="sub-h">What we do</h4>
-        <ul class="reading">
-          <li>Text and interface colours meet AA contrast in the light and dark themes; chart colours come from a colour-blind-safe
-            palette (Okabe–Ito), and colour is never the only cue — values, counts and labels are also given as text.</li>
-          <li>Every page, menu, filter, fold button and chart element that opens a study list works with a keyboard (Tab, Enter,
-            Space, Esc), with a visible focus outline and a "Skip to content" link.</li>
-          <li>Pages use headings, landmarks and labelled controls; the menu groups are named for screen readers.</li>
-          <li>Layouts reflow to narrow screens and to 400% zoom without losing content; wide tables scroll inside their own box.</li>
-          <li>Click and touch targets are at least 24 × 24 pixels, or have an equivalent larger control (for example, the legend
-            entries under stacked bars).</li>
-        </ul>
-        <h4 class="sub-h">Known limitations</h4>
-        <ul class="reading">
-          <li>Charts are visual summaries. The numbers behind them are available as text in each chart element's study list and in
-            the downloadable tables on the Data page.</li>
-          <li>Hover titles on bars give extra detail for mouse users; the same information is in the study list opened by click or
-            Enter.</li>
-          <li>On phones, some charts show general trends only; the full detail needs a larger screen.</li>
-          <li>Study titles and codes come from the original publications and may contain abbreviations.</li>
-        </ul>
-        <h4 class="sub-h">How we checked</h4>
-        <p>Automated testing with axe-core 4.10 (WCAG 2.0–2.2 A and AA rules) on every page in both themes,
-          and manual checks of keyboard use, focus order, zoom and reflow, text spacing and colour contrast. Last reviewed
-          29 September 2026.</p>
-        <p>If something does not work for you, please tell us through the <a href="${esc(issueLink('[Accessibility] ', FEEDBACK[2][2]))}"
-          target="_blank" rel="noopener">accessibility feedback form</a>, and describe the page and what you tried to do.</p></div>
-
-      <div class="card"><h3>Licence</h3>
-        <p>The code is released under the <a href="LICENSE" target="_blank" rel="noopener">MIT Licence</a>.
-          Any use of the data or summary results from this site must include the citation above.</p></div>
-
-      <div class="card"><h3>Version history</h3>
-        <ul class="versions">
-          <li><b>v2.1</b> (2026-09-29) — new Orthogonal methods page (techniques used together, how they related, study by study);
-            QA/QC with five reference-material classes, recovery validation coverage and a reference material log; Occurrence rebuilt
-            by organism and organ or matrix, with detection size windows, mass and count values side by side and expandable study
-            lists; foldable cards; menu grouped by topic; accessibility review (WCAG 2.2 AA) and statement; feedback through GitHub Issues.</li>
-          <li><b>v2.0</b> (2026-09-27) — merged dataset of ${S.length} studies; sample groups and occurrence results;
-            Home, Occurrence, QA/QC and Geography pages; methods-only studies marked.</li>
-          <li><b>v1</b> (2026-09-22) — 258 studies; method finder, workflows, instruments and validation.</li>
-        </ul></div>
+    <div class="card home-strip">
+      <p class="cite"><span class="muted small">Cite as:</span> ${esc(CITATION(D))}</p>
+      <p class="cite small"><span class="muted">and the review:</span> ${esc(REVIEW_CITATION)}</p>
+      <p class="small"><a href="#home?show=team" data-about="team">Team</a> · <a href="#home?show=feedback" data-about="feedback">Feedback</a> ·
+        <a href="#home?show=accessibility" data-about="accessibility">Accessibility</a> · <a href="#home?show=licence" data-about="licence">Licence</a> ·
+        <a href="#home?show=versions" data-about="versions">Version history</a></p>
     </div>
+
+    <details class="card about" id="about"><summary><b>About this site</b> <span class="muted small">· scope, team, feedback, accessibility, licence, versions</span></summary>
+      <h4 class="sub-h">Scope</h4>
+      <p>Primary studies that analysed MNPs in biological samples, published up to September 2026. Studies with untreated samples
+        (${occ}) give method and occurrence evidence; studies of spiked, dosed or exposed samples or model particles (${S.length - occ})
+        give method evidence only and are marked <span class="badge">Methods only</span>.</p>
+
+      <h4 class="sub-h" id="about-team">Team</h4>
+      <ul class="team">${TEAM.map(([nm, a]) => `<li><b>${esc(nm)}</b> <span class="muted">${esc(a)}</span></li>`).join('')}</ul>
+      <p class="small muted">* Corresponding author.</p>
+
+      <h4 class="sub-h" id="about-feedback">Feedback</h4>
+      <p>Corrections and suggestions are welcome through pre-filled forms on <a href="${REPO}/issues" target="_blank" rel="noopener">GitHub Issues<span class="sr-only"> (opens in a new tab)</span></a>
+        (free account needed; messages are public). Please include the DOI of the study.</p>
+      <p class="feedback">${FEEDBACK.map(([t, pre, body]) =>
+        `<a class="btn" href="${esc(issueLink(pre, body))}" target="_blank" rel="noopener">${esc(t)}<span class="sr-only"> (opens GitHub in a new tab)</span></a>`).join(' ')}</p>
+
+      <h4 class="sub-h" id="about-accessibility">Accessibility</h4>
+      <p>The site aims to meet <a href="https://www.w3.org/TR/WCAG22/" target="_blank" rel="noopener">WCAG 2.2<span class="sr-only"> (opens in a new tab)</span></a> level AA: it works with a
+        keyboard and screen readers, reflows to narrow screens and 400% zoom, and uses a colour-blind-safe palette (Okabe–Ito) with values
+        also given as text. Every chart element opens a list of its studies. On phones some
+        charts show general trends only. Please report problems with the
+        <a href="${esc(issueLink('[Accessibility] ', FEEDBACK[2][2]))}" target="_blank" rel="noopener">accessibility form<span class="sr-only"> (opens in a new tab)</span></a>.</p>
+
+      <h4 class="sub-h" id="about-licence">Licence</h4>
+      <p>Code: <a href="LICENSE" target="_blank" rel="noopener">MIT Licence<span class="sr-only"> (opens in a new tab)</span></a>. Any use of the data or summary results must include the citation above.</p>
+
+      <h4 class="sub-h" id="about-versions">Version history</h4>
+      <ul class="versions">
+        <li><b>v2.4.4</b> (2026-12-15) — organised like the review (one page per section, table or figure); focus on human exposure
+          assessment; data from the locked v2.4.4 release only; Method finder removed (Workflows shows the pathways per sample group).</li>
+        <li><b>v2.1</b> (2026-09-29) — Orthogonal methods page; QA/QC reference-material classes and recovery coverage; Occurrence by
+          organism and organ; accessibility review; feedback through GitHub Issues.</li>
+        <li><b>v2.0</b> (2026-09-27) — merged dataset of 432 studies; sample groups and occurrence results; methods-only studies marked.</li>
+        <li><b>v1</b> (2026-09-22) — 258 studies; method finder, workflows, instruments and validation.</li>
+      </ul>
+    </details>
   </section>`));
-  if (params && params.get('show') === 'accessibility') requestAnimationFrame(() => root.querySelector('#accessibility')?.scrollIntoView());
+  const open = key => {
+    const d = root.querySelector('#about'); d.open = true;
+    requestAnimationFrame(() => root.querySelector(`#about-${key}`)?.scrollIntoView({ block: 'start' }));
+  };
+  root.querySelectorAll('[data-about]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); open(a.dataset.about); }));
+  if (show) { open(show); history.replaceState(null, '', '#home'); }   // a link opened it; the next visit starts folded again
 }

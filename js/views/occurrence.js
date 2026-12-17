@@ -9,7 +9,7 @@
 // a study total is dropped where the study reports its subgroups; non-comparable summaries and
 // non-detects are not plotted; values are never summed across groups or polymers.
 import { split, label, short, quantiles, fmt, num, centralValue, resultText, resultTags } from '../../script/summaries.js';
-import { facetOptions, crossFilter } from '../../script/facets.js';
+import { crossFilter } from '../../script/facets.js';
 import { esc, h, ranges, kpis } from '../ui.js';
 import { showPopover, closePopover, smallScreen } from '../popover.js';
 
@@ -79,9 +79,12 @@ export default function occurrence(root, D, params) {
       site: g.site_code || 'OTHER', samples: new Set(split(g.sample_type_code)), method: it.method,
       analytes: new Set(vals.map(v => v.r.analyte)), vals };
   });
-  const q = { group: params.get('group') || '', sample: params.get('sample') || '', site: params.get('site') || '',
-    analyte: params.get('analyte') || '', method: params.get('method') || '',
-    mass: params.get('mass') || 'auto', count: params.get('count') || 'auto' };
+  // each card has its own filters: v = values by organ, p = values by polymer, s = particle sizes.
+  // Plain group/site/analyte/method (links from other pages) go to the values-by-organ card.
+  const CARD_KEYS = { v: ['group', 'site', 'analyte', 'method'], p: ['group', 'site', 'method'], s: ['group', 'site', 'method'] };
+  const arg = (c, k) => (params.has(`${c}_${k}`) ? params.get(`${c}_${k}`) : c === 'v' && params.has(k) ? params.get(k) : k === 'group' ? 'Human' : '');
+  const Q = Object.fromEntries(Object.entries(CARD_KEYS).map(([c, ks]) => [c, Object.fromEntries(ks.map(k => [k, arg(c, k)]))]));
+  const q = { mass: params.get('mass') || 'auto', count: params.get('count') || 'auto' };
   const FIELDS = [
     ['group', 'Organism', f => [f.group], v => v, 'Any organism'],
     ['sample', 'Sample type', f => f.samples, v => label(D, 'matrix_sample_type', v), 'Any sample type'],
@@ -90,16 +93,12 @@ export default function occurrence(root, D, params) {
     ['method', 'Methods used', f => [f.method], v => METHOD_SETS[v], 'Any methods'],
   ];
 
-  root.append(h(`<section><h2>Occurrence</h2>
-    <p class="muted">What was measured in each organ or sample matrix, over which particle sizes, and by which kind of method.
-      Each row groups the studies of one organism and organ or site; open a row to see its studies. <span class="ref-hint">Click a
-      value or a coverage cell to see the studies behind it.</span></p>
+  root.append(h(`<section><h3 class="sub-title">Values by organ or matrix</h3>
+    <p class="muted">Reported concentrations by organ or matrix and by polymer. <span class="ref-hint">Click a value to see the studies behind it.</span></p>
+    <p class="caveat small">Values from different methods, size ranges and units are not directly comparable.</p>
     <p class="note phone-note">On small screens the charts show general trends. Open the site on a computer to see the values.</p>
-    <div class="toolbar">${FIELDS.map(([k, lab]) => `<label>${lab} <select name="${k}"></select></label>`).join('')}
-      <button type="button" class="ghost" id="occClear">Clear</button></div>
     <div id="occ"></div></section>`));
   const out = root.querySelector('#occ');
-  const sel = n => root.querySelector(`[name=${n}]`);
   const REFS = new Map();
   const open = new Set(params.get('open') ? params.get('open').split(',') : []);
 
@@ -123,27 +122,51 @@ export default function occurrence(root, D, params) {
     showPopover(el, REFS.get(el.dataset.ref)(), D.openStudy);
   });
   out.addEventListener('change', e => {
-    if (e.target.name === 'massUnit') { q.mass = e.target.value; draw(); }
-    if (e.target.name === 'countUnit') { q.count = e.target.value; draw(); }
+    if (e.target.name === 'massUnit') { q.mass = e.target.value; draw(); return; }
+    if (e.target.name === 'countUnit') { q.count = e.target.value; draw(); return; }
+    const bar = e.target.closest('[data-card]');
+    if (bar && e.target.name in Q[bar.dataset.card]) { Q[bar.dataset.card][e.target.name] = e.target.value; draw(); }
+  });
+  out.addEventListener('click', e => {
+    const b = e.target.closest('[data-clear]');
+    if (!b) return;
+    const qq = Q[b.dataset.clear];
+    for (const k of Object.keys(qq)) qq[k] = '';
+    draw();
   });
 
-  const filters = () => Object.fromEntries(FIELDS.map(([k, , valuesOf]) => [k, q[k] ? f => [...valuesOf(f)].includes(q[k]) : null]));
+  const filtersFor = qq => Object.fromEntries(FIELDS.map(([k, , valuesOf]) => [k, qq[k] ? f => [...valuesOf(f)].includes(qq[k]) : null]));
+  // a card's own filter row; option counts are studies
+  const toolbar = (c, extra = '') => {
+    const qq = Q[c], F = filtersFor(qq);
+    return `<div class="toolbar card-filters" data-card="${c}">${CARD_KEYS[c].map(k => {
+      const [, lab, valuesOf, labelOf, blank] = FIELDS.find(f => f[0] === k);
+      const per = new Map();
+      for (const it of crossFilter(items, F, k)) for (const v of valuesOf(it)) (per.get(v) || per.set(v, new Set()).get(v)).add(it.g.study_id);
+      const opts = [...per].map(([v, s]) => [v, s.size]).sort((a, b) => b[1] - a[1]);
+      if (qq[k] && !per.has(qq[k])) opts.unshift([qq[k], 0]);
+      return `<label>${lab} <select name="${k}"><option value="">${esc(blank)}</option>${opts.map(([v, n]) =>
+        `<option value="${esc(v)}"${v === qq[k] ? ' selected' : ''}>${esc(labelOf(v))} (${n} ${n === 1 ? 'study' : 'studies'})</option>`).join('')}</select></label>`;
+    }).join('')}${extra}<button type="button" class="ghost" data-clear="${c}">Clear</button></div>`;
+  };
 
   // one study within one row: its windows and its values (median of its groups, per unit)
-  const laneOf = (sid, fs) => {
+  const orthoFlag = sid => ((D.flags || {})[sid] || {}).orthogonal_status === 'orthogonal';
+  const laneOf = (sid, fs, analyte) => {
     const it = info(sid);
     const pick = kind => fs.flatMap(f => f.vals).filter(v => v.kind === kind
-      && (q.analyte ? v.r.analyte === q.analyte : TOTALS[kind].has(v.r.analyte)));
+      && (analyte ? v.r.analyte === analyte : TOTALS[kind].has(v.r.analyte)));
     const byUnit = kind => {
       const m = new Map();
       for (const v of pick(kind)) (m.get(v.unit) || m.set(v.unit, []).get(v.unit)).push(v);
       return m;
     };
     const mass = byUnit('mass'), count = byUnit('count');
-    const perPolymerOnly = kind => !q.analyte && !pick(kind).length && fs.some(f => f.vals.some(v => v.kind === kind));
+    const perPolymerOnly = kind => !analyte && !pick(kind).length && fs.some(f => f.vals.some(v => v.kind === kind));
     const both = mass.size && count.size;
     return { sid, it, fs, mass, count, massPoly: perPolymerOnly('mass'), countPoly: perPolymerOnly('count'),
-      ortho: both && it.hasMass && it.idTech, twoNotOrtho: both && !(it.hasMass && it.idTech) };
+      // ◆ = same-sample orthogonal study (dataset flag, as on the Orthogonal page); bothVals = it also reported mass and count
+      ortho: orthoFlag(sid), bothVals: !!both, twoNotOrtho: both && !orthoFlag(sid) };
   };
   // 'auto' = the unit most studies in this row use
   const rowUnit = (lanes, kind, pref) => {
@@ -209,40 +232,38 @@ export default function occurrence(root, D, params) {
   const draw = () => {
     closePopover();
     REFS.clear();
-    const F = filters();
-    for (const [k, , valuesOf, labelOf, blank] of FIELDS) {
-      sel(k).innerHTML = `<option value="">${esc(blank)}</option>` + facetOptions(items, F, k, valuesOf, q[k]).map(([v, n]) =>
-        `<option value="${esc(v)}"${v === q[k] ? ' selected' : ''}>${esc(labelOf(v))} (${n})</option>`).join('');
-    }
-    history.replaceState(null, '', `#occurrence?${new URLSearchParams({ ...q, open: [...open].join(',') })}`);
+    const params_ = { tab: 'values', mass: q.mass, count: q.count, open: [...open].join(',') };
+    for (const [c, qq] of Object.entries(Q)) for (const [k, v] of Object.entries(qq)) params_[`${c}_${k}`] = v;
+    history.replaceState(null, '', `#occurrence?${new URLSearchParams(params_)}`);
+    const y = scrollY;
 
-    // rows: organism × site
-    const P = crossFilter(items, F);
-    const rowsMap = new Map();
-    for (const f of P) {
-      const r = rowsMap.get(f.key) || rowsMap.set(f.key, { key: f.key, group: f.group, site: f.site, byStudy: new Map() }).get(f.key);
-      (r.byStudy.get(f.g.study_id) || r.byStudy.set(f.g.study_id, []).get(f.g.study_id)).push(f);
-    }
-    const rows = [...rowsMap.values()].map(r => ({ ...r, lanes: [...r.byStudy.entries()].map(([sid, fs]) => laneOf(sid, fs))
-      .sort((a, b) => (a.it.partLo ?? 1e9) - (b.it.partLo ?? 1e9)) }))
-      .sort((a, b) => orgRank(a.group) - orgRank(b.group) || a.group.localeCompare(b.group) || b.lanes.length - a.lanes.length);
+    // rows: organism × site, for one card's filters
+    const buildRows = qq => {
+      const rowsMap = new Map();
+      for (const f of crossFilter(items, filtersFor(qq))) {
+        const r = rowsMap.get(f.key) || rowsMap.set(f.key, { key: f.key, group: f.group, site: f.site, byStudy: new Map() }).get(f.key);
+        (r.byStudy.get(f.g.study_id) || r.byStudy.set(f.g.study_id, []).get(f.g.study_id)).push(f);
+      }
+      return [...rowsMap.values()].map(r => ({ ...r, lanes: [...r.byStudy.entries()].map(([sid, fs]) => laneOf(sid, fs, qq.analyte || ''))
+        .sort((a, b) => (a.it.partLo ?? 1e9) - (b.it.partLo ?? 1e9)) }))
+        .sort((a, b) => orgRank(a.group) - orgRank(b.group) || a.group.localeCompare(b.group) || b.lanes.length - a.lanes.length);
+    };
+    const rowsV = buildRows(Q.v), rowsP = buildRows(Q.p), rows = buildRows(Q.s);
     if (rows.length === 1) open.add(rows[0].key);   // a single organ: show its studies straight away
-    const allLanes = rows.flatMap(r => r.lanes);
+    const allLanes = rowsV.flatMap(r => r.lanes);
     const units = kind => [...new Set(allLanes.flatMap(l => [...l[kind].keys()]))];
     const massUnits = units('mass'), countUnits = units('count');
     if (q.mass !== 'auto' && !massUnits.includes(q.mass)) q.mass = 'auto';
     if (q.count !== 'auto' && !countUnits.includes(q.count)) q.count = 'auto';
     const studies = new Set(allLanes.map(l => l.sid));
-    out.replaceChildren(kpis([[rows.length, 'organ / matrix groups'], [studies.size, 'studies'],
+    out.replaceChildren(kpis([[rowsV.length, 'organ / matrix groups'], [studies.size, 'studies'],
       [new Set(allLanes.filter(l => l.mass.size).map(l => l.sid)).size, 'with mass values'],
       [new Set(allLanes.filter(l => l.count.size).map(l => l.sid)).size, 'with count values'],
-      [new Set(allLanes.filter(l => l.ortho).map(l => l.sid)).size, '◆ orthogonal mass + count']]));
+      [new Set(allLanes.filter(l => l.ortho).map(l => l.sid)).size, '◆ same-sample orthogonal']]));
+    const ok = out.querySelector('.kpi:last-child');
+    if (ok) ok.append(h(`<span class="split">${new Set(allLanes.filter(l => l.ortho && l.bothVals).map(l => l.sid)).size} reported both mass and count</span>`),
+      h('<a class="go small" href="#orthogonal">Orthogonal →</a>'));
     const stack = h('<div class="stack"></div>');
-    if (!rows.length) {
-      stack.append(h('<p class="muted">No sample groups match these filters.</p>'));
-      out.append(stack);
-      return;
-    }
     const unitSelect = (name, list, cur) => `<select name="${name}" class="mini" aria-label="${name === 'massUnit' ? 'Mass unit' : 'Count unit'}"><option value="auto"${cur === 'auto' ? ' selected' : ''}>most common</option>${list.map(u =>
       `<option${u === cur ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>`;
     const panelMass = rowUnit(allLanes, 'mass', q.mass) || 'µg/g', panelCount = rowUnit(allLanes, 'count', q.count) || 'particles/g';
@@ -250,18 +271,18 @@ export default function occurrence(root, D, params) {
       `<span style="left:${pos(t)}%">${t >= 1000 ? t / 1000 + 'k' : t}</span>`).join('')}<em class="nano-lab">nano</em></span><span></span><span></span></div>`;
 
     // 1. detection range and values by organ / matrix
-    const card = h(`<div class="card"><h3>Detection range and values by organ or matrix</h3>
+    const card = h(`<div class="card" data-fold-default="closed"><h3>Particle sizes covered</h3>
+      <p class="muted small">Which particle sizes the studies of each organ or matrix could detect. Open a row to see its studies.</p>
+      ${toolbar('s')}${rows.length ? '' : '<p class="muted">No sample groups match these filters.</p>'}
       <ul class="occ-legend small">
         <li><span class="key spec"></span> <b>Spectroscopic methods</b> (FTIR, LDIR, Raman; microscopy counts where no spectroscopy was
           used): smallest to largest particle counted; the black tick marks the median smallest size.</li>
         <li><span class="key mass"></span> <b>Mass methods</b> (Py-GC-MS, TED-GC-MS, LC-MS, ICP-MS): everything above the filter pore
           (open-ended arrow).</li>
-        <li><span class="key nano"></span> Shaded: nanoplastics (&lt; 1 µm). Values: median of study
-          values${q.analyte ? ` for ${esc(analyteLabel(q.analyte))}` : ' (totals)'}; ◆ = mass and count from independent methods.</li></ul>
-      <div class="occ-table">
+        <li><span class="key nano"></span> Shaded: nanoplastics (&lt; 1 µm). ◆ = same-sample orthogonal study.</li></ul>
+      <div class="occ-table sizes-only">
         <div class="occ-sticky"><div class="occ-row head"><span>Organ or site</span><span>Particle size (µm, log scale)</span>
-          <span>Mass ${unitSelect('massUnit', massUnits.length ? massUnits : ['µg/g'], q.mass)}</span>
-          <span>Count ${unitSelect('countUnit', countUnits.length ? countUnits : ['particles/g'], q.count)}</span></div>
+</div>
         ${axis}</div>
         ${rows.map((r, i) => {
           const L = r.lanes;
@@ -290,8 +311,8 @@ export default function occurrence(root, D, params) {
               ${valueHtml('mass', L, q.mass, `m|${r.key}`)}${valueHtml('count', L, q.count, `c|${r.key}`)}
             </div>
             <div class="lanes" data-lanes="${esc(r.key)}"${isOpen ? '' : ' hidden'}>${L.map(l => `<div class="occ-row lane">
-              <span><a href="#" data-study="${esc(l.sid)}">${esc(l.it.s.label)}</a> ${l.ortho ? '<span class="ortho" title="Mass and count from independent methods">◆</span>'
-                : l.twoNotOrtho ? '<span class="ortho no" title="Mass and count reported, but not from a mass method plus FTIR, LDIR or Raman">◇</span>' : ''}
+              <span><a href="#" data-study="${esc(l.sid)}">${esc(l.it.s.label)}</a> ${l.ortho ? '<span class="ortho" title="Same-sample orthogonal study">◆</span>'
+                : l.twoNotOrtho ? '<span class="ortho no" title="Mass and count reported, but not from same-sample orthogonal analysis">◇</span>' : ''}
                 <br><span class="muted small">${esc(l.it.techs.map(t => short(D, 'method_step', t)).join(', ') || '–')}</span></span>
               ${windowHtml(l.it.partLo, l.it.partHi, l.it.pore, l.it.hasMass, l.it.hasPart, null)}
               <span class="val">${laneValue(l, 'mass', mu)}</span><span class="val">${laneValue(l, 'count', cu)}</span>
@@ -300,11 +321,10 @@ export default function occurrence(root, D, params) {
         }).join('')}
       </div>
       <p class="muted small">The mass window starts at the filter pore, not at an instrument limit; faded = edge not reported.</p></div>`);
-    stack.append(card);
 
     // 2. size coverage: how many studies' particle windows reach each size band
     const covRows = rows.slice(0, 16);
-    const cov = h(`<div class="card"><h3>Which sizes were looked at</h3>
+    const cov = h(`<div class="cov-part"><h4>Studies covering each size band</h4>
       <p class="muted small">Number of studies whose spectroscopic-method window covers each size band (shade = share of the row's
         studies with such a window). The last column counts studies with a mass method, which covers all sizes above its filter.</p>
       <div class="tablewrap"><table class="matrix trend cov-grid"><thead><tr><th>Organism · organ or site</th>${BANDS.map(b =>
@@ -358,10 +378,10 @@ export default function occurrence(root, D, params) {
       REFS.set(ref, () => ({ title, col4: 'Qualifier', valueHead: 'Value',
         rows: xs.map(({ l, v }) => ({ id: l.sid, study: l.it.s.label, matrix: D.group[v.r.group_id].group_label,
           value: `${fmt(v.value)} ${unit} · reported: ${resultText(v.r)} ${label(D, 'result_unit', v.r.unit)}`, attribution: resultTags(v.r).join(', ') })),
-        summary: qq ? `Median <b>${fmt(qq.median)} ${esc(unit)}</b> (IQR ${fmt(qq.q1)}–${fmt(qq.q3)}) · ${nS} studies, ${xs.length} values` : '' }));
+        summary: qq ? `Median <b>${fmt(qq.median)} ${esc(unit)}</b> (IQR ${fmt(qq.q1)}–${fmt(qq.q3)}) · ${nS} ${nS === 1 ? "study" : "studies"}, ${xs.length} ${xs.length === 1 ? "value" : "values"}` : '' }));
       if (!qq) return `${plotOpen} data-ref="${esc(ref)}" title="${esc(title)}: values are zero"></span><span class="n">${nS}</span>`;
       const x = xOf(dom);
-      return `${plotOpen} data-ref="${esc(ref)}" title="${esc(title)}: median ${fmt(qq.median)} ${esc(unit)}, IQR ${fmt(qq.q1)}–${fmt(qq.q3)}, range ${fmt(qq.min)}–${fmt(qq.max)}, ${nS} studies">
+      return `${plotOpen} data-ref="${esc(ref)}" title="${esc(title)}: median ${fmt(qq.median)} ${esc(unit)}, IQR ${fmt(qq.q1)}–${fmt(qq.q3)}, range ${fmt(qq.min)}–${fmt(qq.max)}, ${nS} ${nS === 1 ? "study" : "studies"}">
         <svg viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true">
           <line x1="${x(qq.min)}" x2="${x(qq.max)}" y1="11" y2="11" class="pr-whisk ${kind}"/>
           <rect x="${x(qq.q1)}" width="${Math.max(0.8, x(qq.q3) - x(qq.q1))}" y="5" height="12" rx="1" class="pr-box ${kind}"/>
@@ -393,11 +413,11 @@ export default function occurrence(root, D, params) {
         <p class="muted small">Box = interquartile range, black line = median, whisker = min–max of study values; n = studies.
           Blank = not reported in that unit.</p></div>`);
     };
-    const flat = rows.flatMap(r => r.lanes.map(l => ({ ...l, rowKey: r.key,
-      all: l.fs.flatMap(f => f.vals).filter(v => (q.analyte ? v.r.analyte === q.analyte : TOTALS[v.kind].has(v.r.analyte))) })));
-    const flatPoly = rows.flatMap(r => r.lanes.map(l => ({ ...l, all: l.fs.flatMap(f => f.vals).filter(v => !D.vocab.analyte_group[v.r.analyte]) })));
+    const flat = rowsV.flatMap(r => r.lanes.map(l => ({ ...l, rowKey: r.key,
+      all: l.fs.flatMap(f => f.vals).filter(v => (Q.v.analyte ? v.r.analyte === Q.v.analyte : TOTALS[v.kind].has(v.r.analyte))) })));
+    const flatPoly = rowsP.flatMap(r => r.lanes.map(l => ({ ...l, all: l.fs.flatMap(f => f.vals).filter(v => !D.vocab.analyte_group[v.r.analyte]) })));
     // organ/matrix: grouped by organism (same order as above), organs alphabetical within each organism
-    const rowByKey = new Map(rows.map(r => [r.key, r]));
+    const rowByKey = new Map(rowsV.map(r => [r.key, r]));
     const organEntries = [...collect(flat, l => l.rowKey).entries()].sort(([a], [b]) => {
       const ra = rowByKey.get(a), rb = rowByKey.get(b);
       return orgRank(ra.group) - orgRank(rb.group) || ra.group.localeCompare(rb.group) || siteLabel(ra.site).localeCompare(siteLabel(rb.site));
@@ -406,41 +426,34 @@ export default function occurrence(root, D, params) {
     const med = xs => { const q2 = quantiles(xs.map(x => x.v.value)); return q2 ? q2.median : -1; };
     const polyEntries = [...collect(flatPoly, (l, v) => v.r.analyte).entries()].sort(([ka, a], [kb, b]) =>
       (b.mass.length > 0) - (a.mass.length > 0) || (a.mass.length ? med(b.mass) - med(a.mass) : med(b.count) - med(a.count)) || ka.localeCompare(kb));
-    const valueCard = (title, note, el) => {
-      const c = h(`<div class="card"><h3>${title}</h3><p class="muted small">${note}</p></div>`);
+    const valueCard = (title, note, el, fold = 'closed', bar = '') => {
+      const c = h(`<div class="card" data-fold-default="${fold}"><h3>${title}</h3><p class="muted small">${note}</p>${bar}</div>`);
       c.append(el);
       stack.append(c);
     };
-    valueCard('Reported values by organ or matrix', `Study values${q.analyte ? ` for ${esc(analyteLabel(q.analyte))}` : ' (totals)'}, mass and
-      count side by side for each organ or matrix, grouped by organism. Units: the most common (or the unit chosen above); values in other
-      units are not mixed in.`,
-      pairedChart(organEntries, k => siteLabel(rowByKey.get(k).site), k => rowByKey.get(k).group, 'vo'));
+    valueCard('Reported values by organ or matrix', `Study values${Q.v.analyte ? ` for ${esc(analyteLabel(Q.v.analyte))}` : ' (totals)'}, mass and
+      count side by side for each organ or matrix, grouped by organism. Values in other units are not mixed in.`,
+      pairedChart(organEntries, k => siteLabel(rowByKey.get(k).site), k => rowByKey.get(k).group, 'vo'), 'open', toolbar('v', `<label>Mass unit ${unitSelect('massUnit', massUnits.length ? massUnits : ['µg/g'], q.mass)}</label>
+      <label>Count unit ${unitSelect('countUnit', countUnits.length ? countUnits : ['particles/g'], q.count)}</label>`));
     valueCard('Reported values by polymer', 'Polymer-specific values from the studies in this selection; mass and count of the same polymer in one row. '
       + 'Ordered by median mass concentration (highest first); polymers reported only as counts follow, by median count.',
-      pairedChart(polyEntries, analyteLabel, null, 'vp'));
+      pairedChart(polyEntries, analyteLabel, null, 'vp'), 'closed', toolbar('p'));
 
-    stack.append(cov);   // order: detection range, values by organ, values by polymer, sizes looked at, rules
-    stack.append(h(`<div class="card rules"><h3>How values are compared</h3><ul class="reading">
+    card.append(cov);
+    stack.append(card);   // order: values by organ (open), values by polymer, particle sizes covered, how values are compared
+    stack.append(h(`<div class="card rules" data-fold-default="closed"><h3>How values are compared</h3><ul class="reading">
       <li>Values are compared only within one unit; ng/g and mg/g are converted to µg/g, particles/L to particles/mL. Wet- and dry-weight
         values are not converted.</li>
       <li>Each study contributes the median of its sample groups; groups and polymers are never summed. A study total is left out when the
         same study reports its subgroups. Without a polymer chosen, only totals are used; studies reporting per polymer only are counted
         on hover.</li>
       <li>Non-detects, pooled totals, single samples and ranges of means are not plotted and never count as zero.</li>
-      <li>◆ orthogonal: the study reports both mass and count, and used a mass method together with FTIR, LDIR or Raman. ◇: both values,
-        but not from that pair of methods (e.g. counts by microscopy only).</li>
+      <li>◆ orthogonal: a mass method and FTIR, Raman, LDIR or O-PTIR applied to the same sample (as on the Orthogonal page). ◇: both mass and
+        count reported, but not from same-sample orthogonal analysis.</li>
       <li>Windows are per study: where a study used several spectroscopic or microscopy methods, its window is their combined range.</li></ul></div>`));
     out.append(stack);
+    scrollTo(0, y);
   };
 
-  root.querySelector('.toolbar').addEventListener('change', e => {
-    if (e.target.name in q) q[e.target.name] = e.target.value;
-    draw();
-  });
-  root.querySelector('#occClear').addEventListener('click', () => {
-    Object.assign(q, { group: '', sample: '', site: '', analyte: '', method: '' });
-    open.clear();
-    draw();
-  });
   draw();
 }

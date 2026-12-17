@@ -25,11 +25,12 @@ export default function instruments(root, D, params) {
   const q = { tech: params.get('tech') || '', group: params.get('group') || '', character: params.get('character') || '',
     direct: params.get('direct') === '1', noexp: params.get('noexp') !== '0' };
 
-  root.append(h(`<section><h2>Instruments</h2>
+  root.append(h(`<section><h3 class="sub-title">Instrument settings and measured ranges</h3>
     <p class="muted">What each analysis technique delivered, and the settings studies reported. Choose a technique for its details.
-      <span class="ref-hint">Click any bar, row or cell to see the studies and values behind it.</span>
-      Many studies used several instruments but reported results once: a result is <b>direct</b> when only one instrument in the
-      study could have produced it, and <b>shared</b> otherwise.</p>
+      <span class="ref-hint">Click any bar, row or cell to see the studies and values behind it.</span></p>
+    <details class="defs-fold"><summary>What “direct” and “shared” mean</summary><p class="small muted">Many studies used several instruments but reported
+      results once: a result is <b>direct</b> when only one instrument in the study could have produced it, and <b>shared</b> otherwise.
+      “Direct attribution only” keeps the direct results.</p></details>
     <p class="note phone-note">On small screens the charts show general trends. Open the site on a computer to see the studies behind each value.</p>
     <div class="toolbar">
       <label>Technique <select name="tech"></select></label>
@@ -99,7 +100,7 @@ export default function instruments(root, D, params) {
   };
 
   // ---------------------------------------------------------------- filters
-  const isExposure = f => f.s.model_particles === 'yes' || (f.s.polymers_exposure && !f.s.polymers_in_samples);
+  const isExposure = f => f.s.polymers_exposure && !f.s.polymers_in_samples;
   const filters = () => ({
     tech: q.tech ? f => f.techs.has(q.tech) : null,
     group: q.group ? f => f.groups.has(q.group) : null,
@@ -120,7 +121,7 @@ export default function instruments(root, D, params) {
     fill('character', facetOptions(FACTS, F, 'character', f => f.chars, q.character), v => label(D, 'matrix_character', v), 'Any matrix character');
     sel('direct').checked = q.direct;
     sel('noexp').checked = q.noexp;
-    history.replaceState(null, '', `#instruments?${new URLSearchParams({ ...q, direct: q.direct ? '1' : '0', noexp: q.noexp ? '1' : '0' })}`);
+    history.replaceState(null, '', `#workflows?${new URLSearchParams({ ...q, tab: 'instruments', direct: q.direct ? '1' : '0', noexp: q.noexp ? '1' : '0' })}`);
 
     // studies in scope (matrix + exposure filters; the technique filter is applied per view below)
     const keep = new Set(crossFilter(FACTS, F, 'tech').map(f => f.id));

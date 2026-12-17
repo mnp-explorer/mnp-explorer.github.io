@@ -1,87 +1,65 @@
-// Workflows: pipeline families (matrix removal → separation → analysis) and the studies behind them.
-// The filters are cross-filtered: each dropdown counts only studies matching the other selections.
-import { countBy, split, label, short, stepLabel } from '../../script/summaries.js';
-import { studyFacts, facetOptions, crossFilter } from '../../script/facets.js';
-import { removalKey, separationKey } from '../../script/finder.js';
-import { esc, h } from '../ui.js';
+// Workflows: digestion → clean-up → detection , complete pathways, and instrument settings.
+import { h, esc } from '../ui.js';
+import { page, subtabs, card, countTable, countButton, uniq, POPS } from './shared.js';
+import { figurePanel, workflow, LABELS } from './figures.js';
+import instruments from './instruments.js';
 
-let FACTS = null;
+function details(box, F, D, st, go, pop) {
+  const all = Object.entries(F.studies).filter(([, s]) => s.pop === pop && (!st.sgroup || s.sg === st.sgroup));
+  const ids = f => all.filter(([, s]) => f(s)).map(([id]) => id);
+  const scope = st.sgroup ? ` · ${st.sgroup}` : '';
+
+  const paths = new Map();
+  for (const [id, s] of all) { const k = [s.dig, s.cln, s.det].join('|'); (paths.get(k) || paths.set(k, []).get(k)).push(id); }
+  const list = [...paths].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const once = list.filter(p => p[1].length === 1).length;
+  const c = card(`Complete pathways${scope}`, `<b>${list.length}</b> distinct digestion → clean-up → detection pathways among ${all.length} studies; <b>${once}</b> were used by only one study. Select a pathway to highlight it in the figure.`, { open: false });
+  const t = h(`<div class="tablewrap figtable"><table class="small"><thead><tr><th>Digestion</th><th>Clean-up / separation</th><th>Detection</th><th class="num">Studies</th><th></th></tr></thead><tbody></tbody></table></div>`);
+  for (const [k, members] of list) {
+    const [dig, cln, det] = k.split('|');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(LABELS.dig(dig))}</td><td>${esc(LABELS.cln(cln))}</td><td>${esc(LABELS.det(det))}</td><td class="num"></td><td></td>`;
+    tr.children[3].append(countButton(D, members, `${LABELS.dig(dig)} → ${LABELS.cln(cln)} → ${LABELS.det(det)}`, `${members.length} (${(100 * members.length / all.length).toFixed(1)}%)`));
+    const b = h('<button type="button" class="ghost">Show</button>');
+    b.addEventListener('click', () => { go({ dig, cln, det }, true); scrollTo({ top: 0 }); });
+    tr.children[4].append(b);
+    t.querySelector('tbody').append(tr);
+  }
+  c.append(t);
+  box.append(c);
+
+  // human and non-human side by side
+  const studies = Object.entries(F.studies);
+  const cols = POPS.map(([k, n]) => ({ name: n, ids: studies.filter(([, s]) => s.pop === k).map(([id]) => id) }));
+  const where = f => studies.filter(([, s]) => f(s)).map(([id]) => id);
+  const keys = (k, order) => order.map(v => ({ label: LABELS[k](v), ids: where(s => s[k] === v) }));
+  const thermal = where(s => /Thermal MS/.test(s.combo));
+  const acid = where(s => s.dig === 'acid');
+  const cmp = card('Human and non-human compared', 'n (%) of all studies in each population.', { open: false });
+  cmp.append(countTable(D, 'Method', [
+    { section: 'Digestion' }, { label: 'Any digestion', ids: where(s => s.dig !== 'not_reported_or_none') }, ...keys('dig', LABELS.digKeys),
+    { section: 'Clean-up / separation' }, ...keys('cln', LABELS.clnKeys),
+    { section: 'Detection method type' }, ...keys('det', LABELS.detKeys),
+    { section: 'Thermal mass spectrometry' }, { label: 'Used thermal MS (alone or combined)', ids: thermal },
+    { label: 'Acid digestion studies that used thermal MS', ids: acid.filter(id => thermal.includes(id)), den: acid },
+  ], cols));
+  box.append(cmp);
+}
 
 export default function workflows(root, D, params) {
-  FACTS = FACTS || studyFacts(D);
-  const q = { group: params.get('group') || '', character: params.get('character') || '', tech: params.get('tech') || '' };
-  root.append(h(`<section><h2>Workflows</h2>
-    <p class="muted">How studies combined matrix removal, separation and analysis. Each filter narrows the others.
-      One study can appear in several rows when it used several techniques. Click a row to list its studies.</p>
-    <div class="toolbar">
-      <label>Matrix group <select name="group"></select></label>
-      <label>Matrix character <select name="character"></select></label>
-      <label>Analysis method <select name="tech"></select></label>
-      <button type="button" class="ghost" id="wfClear">Clear</button>
-    </div>
-    <div class="card"><div class="tablewrap" id="wf"></div></div></section>`));
-  const out = root.querySelector('#wf');
-  const sel = n => root.querySelector(`[name=${n}]`);
-
-  const filters = () => ({
-    group: q.group ? f => f.groups.has(q.group) : null,
-    character: q.character ? f => f.chars.has(q.character) : null,
-    tech: q.tech ? f => f.techs.has(q.tech) : null,
+  const tab = params.get('tab') === 'instruments' ? 'instruments' : 'flow';
+  // one chart with a Human / Non-human switch (old ?tab=human / ?tab=non_human links still work)
+  const pop = params.get('pop') || (params.get('tab') === 'non_human' ? 'non_human' : 'human');
+  const s = page(root, 'Workflows', `How samples were digested, cleaned up and analysed (all ${D.studies.length} studies, including methods-only studies).`);
+  subtabs(s, 'workflows', [['flow', 'Sample preparation and detection', 'Digestion → clean-up → detection'], ['instruments', 'Instruments', 'Settings, sizes, polymers']], tab);
+  if (tab === 'instruments') {
+    instruments(s, D, params);
+    return;
+  }
+  figurePanel(s, D, params, 'workflows', (box, F, D2, st, go) => {
+    st.tab = ''; st.pop = st.pop || pop;
+    workflow(box, F, D2, st, go, st.pop);
+    const wrap = h('<div class="stack"></div>'); details(wrap, F, D2, st, go, st.pop);
+    box.querySelector('.card.wide').after(wrap);
   });
-  const fill = (name, rows, labelOf, blank) => {
-    sel(name).innerHTML = `<option value="">${esc(blank)}</option>` + rows.map(([v, n]) =>
-      `<option value="${esc(v)}"${v === q[name] ? ' selected' : ''}>${esc(labelOf(v))} (${n})</option>`).join('');
-  };
-
-  const draw = () => {
-    const F = filters();
-    fill('group', facetOptions(FACTS, F, 'group', f => f.groups, q.group), v => v, 'Any matrix group');
-    fill('character', facetOptions(FACTS, F, 'character', f => f.chars, q.character), v => label(D, 'matrix_character', v), 'Any matrix character');
-    fill('tech', facetOptions(FACTS, F, 'tech', f => f.techs, q.tech), v => short(D, 'method_step', v), 'Any analysis method');
-    history.replaceState(null, '', `#workflows?${new URLSearchParams(q)}`);
-
-    const S = crossFilter(FACTS, F).map(f => f.s);
-    const fam = new Map();
-    for (const s of S) {
-      const rem = removalKey(s), sep = separationKey(s);
-      for (const r of D.runsBy.get(s.study_id) || []) {
-        if (q.tech && r.technique !== q.tech) continue;   // show only the chosen analysis
-        const key = `${rem}|${sep}|${r.technique}`;
-        (fam.get(key) || fam.set(key, { rem, sep, tech: r.technique, ids: [] }).get(key)).ids.push(s.study_id);
-      }
-    }
-    const rows = [...fam.values()].sort((a, b) => b.ids.length - a.ids.length);
-    const lab = (v, stage) => v.split('+').map(x => stepLabel(D, stage, x)).join(' + ');
-    const removal = countBy(rows.flatMap(r => r.ids.map(id => [r.rem, id])), ([rem]) => rem);
-    out.innerHTML = `<p class="small muted">${S.length} studies · ${rows.length} workflow combinations
-      ${removal.length ? ` · most common matrix removal: ${esc(lab(removal[0][0], 'removal'))}` : ''}</p>
-      ${rows.length ? `<table><thead><tr><th>Matrix removal</th><th>Separation</th><th>Analysis</th><th class="num">Studies</th><th class="num">With recovery</th></tr></thead>
-      <tbody>${rows.map((r, i) => `<tr class="clickable" data-i="${i}"><td>${esc(lab(r.rem, 'removal'))}</td><td>${esc(lab(r.sep, 'separation'))}</td>
-        <td title="${esc(label(D, 'method_step', r.tech))}">${esc(short(D, 'method_step', r.tech))}</td><td class="num">${r.ids.length}</td>
-        <td class="num">${r.ids.filter(id => (D.recoveryBy.get(id) || []).length).length}</td></tr>
-        <tr hidden data-list="${i}"><td colspan="5">${r.ids.map(id => `<a href="#" data-study="${esc(id)}">${esc(D.study[id].label)}</a>`).join(', ')}</td></tr>`).join('')}</tbody></table>`
-        : '<p class="muted">No workflows match these filters.</p>'}`;
-    // one reference list open at a time: opening a row closes the others; clicking an open row closes it
-    out.querySelectorAll('tr.clickable').forEach(tr => tr.addEventListener('click', () => {
-      const l = out.querySelector(`[data-list="${tr.dataset.i}"]`);
-      const opening = l.hidden;
-      out.querySelectorAll('tr[data-list]').forEach(x => { x.hidden = true; });
-      out.querySelectorAll('tr.clickable.open').forEach(x => x.classList.remove('open'));
-      l.hidden = !opening;
-      tr.classList.toggle('open', opening);
-    }));
-    out.querySelectorAll('[data-study]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); D.openStudy(a.dataset.study); }));
-  };
-
-  root.querySelector('.toolbar').addEventListener('change', e => {
-    if (e.target.name in q) {
-      q[e.target.name] = e.target.value;
-      draw();
-    }
-  });
-  root.querySelector('#wfClear').addEventListener('click', () => {
-    Object.assign(q, { group: '', character: '', tech: '' });
-    draw();
-  });
-  draw();
 }

@@ -1,46 +1,37 @@
 # MNP Bio-Method Explorer
 
-**Sample preparation, analysis, validation, and occurrence of micro- and nanoplastics in biological samples.**
+**Current evidence on micro- and nanoplastics analysis methods in human and biological samples, for exposure assessment and health studies.**
 
-An evidence map, method finder and occurrence browser built from a systematic review of 432 studies
+An evidence map and occurrence browser built from a systematic review of 432 studies
 (378 with untreated biological samples; 54 methods-only studies with spiked, exposed or model-particle samples).
 
-The menu groups the pages by topic:
+The menu follows the order of the review:
 
-- **Home:** what the platform is, the evidence at a glance, how to cite, team, feedback, accessibility statement,
-  licence and version history.
-- **Studies**
-  - **Overview:** what the evidence covers: matrices, polymers, techniques, designs and publication years.
-  - **Geography:** studies by region and country, by matrix and by publication year.
-- **Methods**
-  - **Method finder:** describe your sample (matrix) and target (polymer, particle size, count or mass). Every field
-    narrows the others to what the evidence covers. It returns ranked sample-preparation and analysis pipelines, each
-    with an evidence tier, the supporting studies, recovery values and the settings those studies reported.
-  - **Workflows:** combinations of matrix removal, separation and analysis, with their studies.
-  - **Instruments:** reported instrument settings, and the polymers, particle sizes, shapes and mass concentrations
-    each technique delivered.
-  - **Orthogonal methods:** which techniques were used together (for example mass spectrometry with spectroscopy to
-    report mass and particle count), how their results related, and the studies behind each pairing.
-- **Quality**
-  - **Validation:** spike-recovery values by digestion, analysis, polymer and matrix.
-  - **QA/QC:** reference materials (five classes), blanks, contamination control, recovery and limits, recovery
-    validation coverage of the polymers reported, identification checks, data availability and reporting over time.
-- **Findings**
-  - **Occurrence:** for each organism and organ or matrix (e.g. human blood, fish gill): the particle sizes covered by
-    spectroscopic and mass methods, reported mass and count values side by side, and the individual studies.
-    Values are compared only within one unit.
-- **Data:** tables, columns, code lists and downloads.
+- **Overview**: Who was studied, when, with which design and how methods were validated, with the studies behind every number.
+- **Geography**: Sampling countries and open-sea sites of the occurrence studies, human or non-human; pick a place to see what was sampled there, how, and by which studies.
+- **Samples**: Organism group → tissue and sample class → matrix, and whether each reported a count or mass concentration.
+- **Workflows**: Digestion → clean-up → detection flows for non-human and human studies, complete pathways and instrument settings.
+- **Occurrence**: Count and mass metrics, units and weight basis, then the reported values by organ or matrix.
+- **Orthogonal**: Technique combinations, the same-sample orthogonal studies and how their results compared.
+- **QA/QC**: Reference materials, spike-recovery tests and reporting practices (blanks, limits, identification, data availability).
+- **Data**: The dataset in brief; the supplementary Excel file is available on request.
 
 Values and parameters are **as reported** by the studies; they are not validated protocols or recommendations.
 
 ## Citation and licence
 
-Son Y, Arienzo M, Li Y. MNP Bio-Method Explorer: sample preparation, analysis, validation, and occurrence of micro- and nanoplastics in biological samples. Version 2026-09-27-merged-v2. 2026. https://mnp-explorer.github.io/
+Son Y, Arienzo M, Kim D, Dermience M, Li Y. MNP Bio-Method Explorer: current evidence on micro- and nanoplastics analysis methods in human and biological samples, for exposure assessment and health studies. Version 2.4.4. 2026. https://mnp-explorer.github.io/
 
 Code: MIT Licence (see `LICENSE`). Any use of the data or summary results must include the citation above.
 
-Team: Yeongkwon Son (School of Public Health, University of Nevada, Reno), Monica Arienzo (Desert Research Institute),
-Yongcheng Li (School of Public Health, University of Nevada, Reno).
+Please also cite the review: Son Y, Arienzo M, Kim D, Dermience M, Li Y. From detection to dose in human micro- and nanoplastic exposure assessment through an evidence map of analytical workflows. In preparation.
+
+Team (as in the review manuscript; * corresponding author):
+- Yeongkwon Son* – Department of Epidemiology, Biostatistics & Environmental Health, School of Public Health, University of Nevada, Reno, Reno, NV 89557, USA
+- Monica Arienzo – Division of Atmospheric Sciences, Desert Research Institute, Reno, NV 89512, USA
+- David Kim – ExxonMobil Biomedical Sciences Inc., Spring, TX, USA
+- Michaël Dermience – Advanced Characterization Science and Discovery, ExxonMobil Petroleum & Chemical BV, Antwerp, Belgium
+- Yongcheng Li – Department of Epidemiology, Biostatistics & Environmental Health, School of Public Health, University of Nevada, Reno, Reno, NV 89557, USA
 
 ## Feedback
 
@@ -59,6 +50,7 @@ checks. Known limitations and the full statement are on the Home page.
 
 ## Version history
 
+- **v2.4.4** (draft): menu in the order of the review (Overview, Geography, Samples, Workflows, Occurrence, Orthogonal, QA/QC); focus on human exposure assessment; every table rebuilt from the v2.4.4 release package (2026-12-15); Method finder removed (Workflows shows the pathways per sample group).
 - **v2.1** (2026-09-29): Orthogonal methods page; QA/QC reference-material classes, recovery validation coverage and
   reference material log; Occurrence rebuilt by organism × organ/matrix with detection size windows and paired mass/count
   values; foldable cards; menu grouped by topic; accessibility review and statement; feedback through GitHub Issues.
@@ -87,25 +79,11 @@ js/popover.js         study lists opened from chart elements
 js/ui.js              small DOM helpers (bars, range plots, selects)
 js/views/*.js         one file per view
 script/summaries.js   data indexing, statistics and result formatting shared by views and models
-script/finder.js      method-finder model: feasibility, relevance weights, evidence tiers
-script/facets.js      cross-filtering: each finder field counts only studies matching the other selections
-script/models/        further models (see README there)
-data/                 public dataset: CSV tables + mnp_public.json (see data/README.md)
+script/facets.js      cross-filtering: each filter counts only studies matching the other selections
+data/                 site data: mnp_public.json, sections.json, figures.json (see data/README.md)
 ```
 
 There is no build step and no external library. Hidden folders (`.git`) are not part of the site; upload only the
 files listed above. `data/` is generated from the curated
 dataset; don't edit it by hand.
 
-## Evidence tiers (method finder)
-
-| Tier | Rule |
-|---|---|
-| A: validated | ≥3 studies on the same matrix group or character, and a full-workflow recovery within 70–130% |
-| B: supported | ≥3 studies on similar matrices, with no matching recovery validation |
-| C: limited | 1–2 studies on similar matrices |
-| D: extrapolated | Only studies on other matrices |
-
-Within a tier, pipelines are ordered by summed study weights. Weights reflect matrix
-similarity, polymer and size match, and study design. The thresholds and weights are in
-`script/finder.js` (`SETTINGS`).

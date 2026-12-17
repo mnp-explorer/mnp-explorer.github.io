@@ -1,19 +1,21 @@
 // Entry point: load the public dataset, route between views, show study details.
 import { indexData, split, label, short, stepLabel, fmt, resultText, resultTags } from '../script/summaries.js';
 import { esc } from './ui.js';
-import finder from './views/finder.js';
 import overview from './views/overview.js';
 import workflows from './views/workflows.js';
-import validation from './views/validation.js';
-import instruments from './views/instruments.js';
 import data from './views/data.js';
 import home, { issueLink } from './views/home.js';
-import occurrence from './views/occurrence.js';
-import qaqc from './views/qaqc.js';
+import occurrence from './views/occurrence_page.js';
+import qaqc from './views/qa.js';
 import geography from './views/geography.js';
 import orthogonal from './views/orthogonal.js';
+import samples from './views/samples.js';
 
-const VIEWS = { home, overview, finder, workflows, instruments, orthogonal, validation, occurrence, qaqc, geography, data };
+const VIEWS = { home, overview, geography, samples, workflows, orthogonal, qaqc, occurrence, data };
+
+// addresses used by earlier versions of the explorer (and still linked from the Home page)
+const MOVED = { validation: () => 'qaqc?tab=recovery', finder: () => 'workflows', instruments: () => 'workflows?tab=instruments',
+  figures: q => ({ 2: 'samples?tab=non_human', 3: 'samples?tab=human', 4: 'workflows?pop=non_human', 5: 'workflows?pop=human', 6: 'orthogonal' }[new URLSearchParams(q).get('f')] || 'geography') };
 const main = document.getElementById('view');
 let D;
 
@@ -42,6 +44,7 @@ async function load() {
 
 function route() {
   const [name, query] = (location.hash.slice(1) || 'home').split('?');
+  if (MOVED[name]) { location.replace(`#${MOVED[name](query || '')}`); return; }
   const view = VIEWS[name] ? name : 'home';
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === `#${view}`));
   if (document.querySelector('#tabs a[aria-current]')) document.querySelector('#tabs a[aria-current]').setAttribute('aria-current', 'page');
@@ -111,7 +114,10 @@ function openStudy(id) {
   const refRows = D.refmatBy.get(id) || [];
   const refs = ['type', 'use'].map(f => refRows.filter(r => r.facet === f).map(r =>
     `<span class="chip">${esc(label(D, f === 'type' ? 'refmat_type' : 'refmat_use', r.code))}</span>`).join(' ')).filter(Boolean).join(' → ');
-  const ortho = (D.orthoBy.get(id) || []).map(r => `<span class="chip">${esc(label(D, 'ortho_relation', r.code))}</span>`).join(' ');
+  const fl = D.flags[id] || {};
+  const ORTHO = { orthogonal: 'Same-sample orthogonal analysis', different_samples: 'Methods applied to different samples', same_sample_not_determinable: 'Same sample not determinable' };
+  const ortho = ORTHO[fl.orthogonal_status] ? `<span class="chip">${esc(ORTHO[fl.orthogonal_status])}</span>${fl.orthogonal_comparison && fl.orthogonal_comparison !== 'not_recorded'
+    ? ` <span class="chip">${esc(fl.orthogonal_comparison.replace(/_/g, ' '))}</span>` : ''}` : '';
   const temp = s.digestion_temp_c_lo === '' ? '–' : `${s.digestion_temp_c_lo}${s.digestion_temp_c_hi !== s.digestion_temp_c_lo ? '–' + s.digestion_temp_c_hi : ''} °C`;
   const time = s.digestion_time_h_lo === '' ? '–' : `${fmt(+s.digestion_time_h_lo)}${s.digestion_time_h_hi !== s.digestion_time_h_lo ? '–' + fmt(+s.digestion_time_h_hi) : ''} h`;
   document.getElementById('detailBody').innerHTML = `
@@ -173,14 +179,9 @@ const folded = new Map();   // page|title -> folded? (only for cards the visitor
 const ALL_CLOSED = () => false;
 const FOLD_OPEN = {
   home: ALL_CLOSED,
-  overview: ALL_CLOSED,
-  finder: ALL_CLOSED,                                            // pipeline cards: header shows tier and method flow
-  instruments: t => t !== 'Polymer types per technique',
-  orthogonal: t => t === 'Techniques used together',
-  validation: ALL_CLOSED,
   occurrence: ALL_CLOSED,
-  qaqc: t => t === 'Reference materials',
-  geography: t => t === 'By region',
+  workflows: t => t === 'Polymer types per technique',
+  qaqc: () => true,                                              // QA/QC cards open; 'Reporting over time' is closed by the view
 };
 const pageOf = () => (location.hash.slice(1) || 'home').split('?')[0];
 const makeFoldable = rootEl => rootEl.querySelectorAll('.card:not(details):not(.page-card), .pipe').forEach(card => {
